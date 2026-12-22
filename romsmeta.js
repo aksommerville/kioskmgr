@@ -22,9 +22,12 @@ let remoteGames = [];
 /* Fetch both lists.
  * We're going to download the entire content of both databases. A little heavy-handed.
  */
-fetch(`http://localhost:${LOCAL_PORT}/api/game?detail=blobs`).then(rsp => {
+fetch(`http://localhost:${LOCAL_PORT}/api/game?index=0&count=10000&detail=blobs`).then(rsp => {
   if (!rsp.ok) throw rsp;
   return rsp.json();
 }).then(rsp => {
   console.log(`local games: ${JSON.stringify(rsp)}`);
+}).catch(e => {
+  console.log(`Failed to fetch local games from localhost:${LOCAL_PORT}.`, e);
+  process.exit(1);
 });
