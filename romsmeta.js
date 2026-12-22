@@ -15,6 +15,8 @@ const fs = require("fs");
 const REMOTE_HOST = "192.168.1.82";
 const REMOTE_PORT = 2600;
 const LOCAL_PORT = 2600;
+const REMOTE_PATH_PREFIX = "/home/andy";
+const LOCAL_PATH_PREFIX = "/home/andy";
 
 let localGames = [];
 let remoteGames = [];
@@ -26,8 +28,41 @@ fetch(`http://localhost:${LOCAL_PORT}/api/game?index=0&count=10000&detail=blobs`
   if (!rsp.ok) throw rsp;
   return rsp.json();
 }).then(rsp => {
-  console.log(`local games: ${JSON.stringify(rsp)}`);
+  console.log(`Got metadata for ${rsp.length} local games.`);
+  localGames = rsp;
+  return fetch(`http://${REMOTE_HOST}:${REMOTE_PORT}/api/game?index=0&count=10000&detail=blobs`);
+}).then(rsp => {
+  if (!rsp.ok) throw rsp;
+  return rsp.json();
+}).then(rsp => {
+  console.log(`Got metadata for ${rsp.length} games from ${REMOTE_HOST}.`);
+  remoteGames = rsp;
 }).catch(e => {
-  console.log(`Failed to fetch local games from localhost:${LOCAL_PORT}.`, e);
+  console.log(`Failed to fetch games metadata.`, e);
+  process.exit(1);
+
+/* With both lists in hand, decide which games need metadata installed.
+ * We're not syncing data here, just filling in gaps in the local.
+ */
+}).then(() => {
+  for (const remoteGame of remoteGames) {
+  
+    // Search for this game in our DB by path. Optionally swap out a prefix.
+    let localPath = remoteGame.path;
+    if (REMOTE_PATH_PREFIX !== LOCAL_PATH_PREFIX) {
+      if (!remoteGame.path.startsWith(REMOTE_PATH_PREFIX)) {
+        throw new Error(`${remoteGame.path}: Expected prefix ${JSON.stringify(REMOTE_PATH_PREFIX)}`);
+      }
+      localPath = LOCAL_PATH_PREFIX + remoteGame.path.substring(REMOTE_PATH_PREFIX.length);
+    }
+    let localGame = localGames.find(g => g.path === localPath);
+    if (localGame) {
+      console.log(`--- ${localPath}`);
+      continue;
+    }
+    console.log(`>>> ${localPath}`);
+  }
+}).catch(e => {
+  console.log(`Error updating local database.`, e);
   process.exit(1);
 });
