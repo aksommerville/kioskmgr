@@ -16,6 +16,8 @@ PLATFORMS="atari2600 atari7800 gameboy nes pico8 snes"
 #----------------------------------------------------------------
 # First, scp all the roms.
 # If the first PLATFORMS directory exists, assume we already have everything.
+#TODO Bit of a nuisance here, that you have to enter your password for each platform.
+# Maybe it would be better to just scp the whole thing, gigabytes of unusable roms and all.
 
 if ! [ -d "${PLATFORMS%% *}" ] ; then
   mkdir -p ~/rom || exit 1

@@ -20,6 +20,68 @@ const LOCAL_PATH_PREFIX = "/home/andy";
 
 let localGames = [];
 let remoteGames = [];
+const report = {
+  noopc: 0, // We already have metadata for it.
+  absentc: 0, // We don't have the local file.
+  updatec: 0, // Metadata was installed.
+  skippedPaths: [], // Local paths, just for inspection.
+  toInstall: [], // game records from the remote.
+};
+
+function installBlob(remotePath, localGameid) {
+  const sfx = remotePath.match(/(-scap-\d+\.png)$/)?.[0];
+  if (!sfx) return Promise.resolve();
+  const century = Math.floor(localGameid / 100) * 100;
+  const localPath = LOCAL_PATH_PREFIX + `/proj/ra3/data/blob/${century}/${localGameid}${sfx}`;
+  try { fs.mkdirSync(LOCAL_PATH_PREFIX + "/proj/ra3/data/blob/" + century); } catch (e) {}
+  return fetch(`http://${REMOTE_HOST}:${REMOTE_PORT}/api/blob?path=${remotePath}`).then(rsp => {
+    if (!rsp.ok) throw rsp;
+    return rsp.arrayBuffer();
+  }).then(rsp => {
+    fs.writeFileSync(localPath, new Uint8Array(rsp));
+  });
+}
+
+function installComment(comment, localGameid) {
+  comment = {
+    ...comment,
+    gameid: localGameid,
+  };
+  return fetch(`http://localhost:${LOCAL_PORT}/api/comment`, {
+    method: "PUT",
+    body: JSON.stringify(comment),
+  }).then(rsp => {
+    if (!rsp.ok) throw rsp;
+  });
+}
+
+function installGame(remoteGame, localPath) {
+  console.log(`${localPath}: Installing metadata.`);
+  const localGame = {...remoteGame};
+  delete localGame.gameid;
+  delete localGame.blobs;
+  delete localGame.comments;
+  delete localGame.plays;
+  delete localGame.lists;
+  localGame.path = localPath;
+  return fetch(`http://localhost:${LOCAL_PORT}/api/game?detail=id`, {
+    method: "PUT",
+    body: JSON.stringify(localGame),
+  }).then(rsp => {
+    if (!rsp.ok) throw rsp;
+    return rsp.json();
+  }).then(gameid => {
+    localGame.gameid = gameid;
+    if (remoteGame.blobs?.length) { // Just the first blob.
+      return installBlob(remoteGame.blobs[0], gameid);
+    }
+  }).then(() => {
+    if (remoteGame.comments?.length) { // Just the first comment.
+      return installComment(remoteGame.comments[0], localGame.gameid);
+    }
+  });
+  // Not bothering with lists or plays.
+}
 
 /* Fetch both lists.
  * We're going to download the entire content of both databases. A little heavy-handed.
@@ -56,13 +118,40 @@ fetch(`http://localhost:${LOCAL_PORT}/api/game?index=0&count=10000&detail=blobs`
       localPath = LOCAL_PATH_PREFIX + remoteGame.path.substring(REMOTE_PATH_PREFIX.length);
     }
     let localGame = localGames.find(g => g.path === localPath);
-    if (localGame) {
-      console.log(`--- ${localPath}`);
+    if (localGame) { // Already have the metadata? Great, move along.
+      report.noopc++;
       continue;
     }
-    console.log(`>>> ${localPath}`);
+    
+    try {
+      fs.statSync(localPath);
+    } catch (e) {
+      // No local file? We'll have to skip it.
+      report.skippedPaths.push(localPath);
+      report.absentc++;
+      continue;
+    }
+    report.updatec++;
+    report.toInstall.push(remoteGame);
   }
+  
+/* Install the games.
+ */
+}).then(() => {
+  let toInstallp = 0;
+  const installNext = () => {
+    if (toInstallp >= report.toInstall.length) return Promise.resolve();
+    const remoteGame = report.toInstall[toInstallp++];
+    const localPath = LOCAL_PATH_PREFIX + remoteGame.path.substring(REMOTE_PATH_PREFIX.length);
+    return installGame(remoteGame, localPath).then(installNext);
+  };
+  return installNext();
+  
+/* Wrap up.
+ */
 }).catch(e => {
   console.log(`Error updating local database.`, e);
   process.exit(1);
+}).then(() => {
+  console.log(`${report.updatec} files updated, ${report.absentc} files missing, ${report.noopc} already present.`);
 });
